@@ -1,7 +1,7 @@
 import { action, canShareTaskApproval, delay, describe, needsReview, ocrTarget, visibleOnly } from './actions.mjs'
 import { PlanningTurn, StalePlan, untilAbort } from './planning-turn.mjs'
 import { Activity } from './activity.mjs'
-import { browserAddress, quickPlan, withdrawnAddress } from './fast.mjs'
+import { browserAddress, browserLaunch, quickPlan, withdrawnAddress } from './fast.mjs'
 import { planLocal, withdrawn } from './local.mjs'
 
 export const COUNTDOWN_MS = 2500
@@ -440,10 +440,12 @@ export class Session {
     if (prev && !revisions) this.remember(prev, '已被新指令打断')
     const previous = this.scroll
     this.scroll = null
-    // Direct URL commands are accepted only here, from a complete user request.
+    // Direct URL and browser-launch commands are accepted only here, from a complete user request.
     // Model actions and MCP actions cannot dispatch browser launches.
     const navigation = this.host.openAddress && this.config.desktop && !this.config.guide &&
-      this.config.quick !== false && !revisions && !flow?.started ? browserAddress(goal) : null
+      this.config.quick !== false && !revisions && !flow?.started
+      ? (browserAddress(goal) ?? browserLaunch(goal))
+      : null
     this.task = {
       activity: (voice && !revisions && !navigation && voiceActivity) || new Activity(),
       goal,
@@ -564,11 +566,12 @@ export class Session {
   async runTask(task, cfg, previous, parent) {
     if (task.navigation) {
       task.activity.route = 'local'
-      this.update('running', '正在打开网址', { kind: 'navigate' })
+      const launching = !task.navigation.url
+      this.update('running', launching ? '正在打开浏览器' : '正在打开网址', { kind: 'navigate' })
       parent.throwIfAborted()
       await untilAbort(this.host.openAddress(task.navigation, parent), parent)
       parent.throwIfAborted()
-      this.update('done', '已将网址交给浏览器')
+      this.update('done', launching ? '已打开浏览器' : '已将网址交给浏览器')
       this.controller = this.task = null
       return
     }

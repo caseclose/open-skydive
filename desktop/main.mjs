@@ -480,24 +480,126 @@ async function planNativeDual(task, scene, run, signal, retried = false) {
   })
 }
 
+const MAC_BROWSERS = {
+  chrome: { bundles: ['com.google.Chrome', 'com.google.Chrome.canary'], app: 'Google Chrome' },
+  safari: { bundles: ['com.apple.Safari'], app: 'Safari' },
+  edge: { bundles: ['com.microsoft.edgemac'], app: 'Microsoft Edge' },
+  firefox: { bundles: ['org.mozilla.firefox'], app: 'Firefox' },
+}
+const BROWSER_ERRORS = {
+  edge: '无法打开 Microsoft Edge，请检查是否已安装',
+  chrome: '无法打开 Google Chrome，请检查是否已安装',
+  safari: '无法打开 Safari，请检查是否已安装',
+  firefox: '无法打开 Firefox，请检查是否已安装',
+}
+
+async function spawnDetached(command, args, options = {}) {
+  const child = spawn(command, args, { detached: true, stdio: 'ignore', ...options })
+  await once(child, 'spawn')
+  child.unref()
+}
+
 const host = {
   timing,
   focusToken,
-  async openAddress({ url, edge }, signal) {
+  async openAddress({ url, edge, browser = edge ? 'edge' : 'default' }, signal) {
     signal.throwIfAborted()
+    const run = promisify(execFile)
     try {
-      if (!edge || process.platform === 'win32') {
-        await shell.openExternal(edge ? 'microsoft-edge:' + url : url)
-      } else if (process.platform === 'darwin') {
-        await promisify(execFile)('/usr/bin/open', ['-b', 'com.microsoft.edgemac', url], { signal, timeout: 10000 })
+      if (url) {
+        if (!edge || process.platform === 'win32') {
+          await shell.openExternal(edge ? 'microsoft-edge:' + url : url)
+        } else if (process.platform === 'darwin') {
+          await run('/usr/bin/open', ['-b', 'com.microsoft.edgemac', url], { signal, timeout: 10000 })
+        } else {
+          await spawnDetached('/usr/bin/microsoft-edge', [url])
+        }
+        return
+      }
+      if (process.platform === 'darwin') {
+        if (browser === 'default') {
+          let appPath = ''
+          try {
+            const { stdout } = await run(
+              '/usr/bin/osascript',
+              [
+                '-l',
+                'JavaScript',
+                '-e',
+                'ObjC.import("AppKit"); $.NSWorkspace.sharedWorkspace.URLForApplicationToOpenURL($.NSURL.URLWithString("https://example.com"))?.path?.js || ""',
+              ],
+              { signal, timeout: 10000 },
+            )
+            appPath = stdout.trim()
+          } catch {
+            signal.throwIfAborted()
+          }
+          if (appPath) {
+            await run('/usr/bin/open', ['-a', appPath], { signal, timeout: 10000 })
+            return
+          }
+          await run('/usr/bin/open', ['-b', 'com.apple.Safari'], { signal, timeout: 10000 })
+          return
+        }
+        const target = MAC_BROWSERS[browser]
+        if (!target) throw Error('unknown browser')
+        for (const bundle of target.bundles) {
+          try {
+            await run('/usr/bin/open', ['-b', bundle], { signal, timeout: 10000 })
+            return
+          } catch {
+            signal.throwIfAborted()
+          }
+        }
+        await run('/usr/bin/open', ['-a', target.app], { signal, timeout: 10000 })
+        return
+      }
+      if (process.platform === 'win32') {
+        let target = browser
+        if (target === 'default') {
+          try {
+            const { stdout } = await run(
+              'reg',
+              ['query', 'HKCU\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https\\UserChoice', '/v', 'ProgId'],
+              { signal, timeout: 5000 },
+            )
+            if (/MSEdge/i.test(stdout)) target = 'edge'
+            else if (/Chrome/i.test(stdout)) target = 'chrome'
+            else if (/Firefox/i.test(stdout)) target = 'firefox'
+          } catch {
+            signal.throwIfAborted()
+          }
+        }
+        if (target === 'edge') await shell.openExternal('microsoft-edge:')
+        else if (target === 'chrome') await spawnDetached('cmd.exe', ['/c', 'start', '', 'chrome'], { windowsHide: true })
+        else if (target === 'firefox') await spawnDetached('cmd.exe', ['/c', 'start', '', 'firefox'], { windowsHide: true })
+        else await shell.openExternal('about:blank')
+        return
+      }
+      if (browser === 'edge') {
+        await spawnDetached('/usr/bin/microsoft-edge', [])
+      } else if (browser === 'chrome') {
+        try {
+          await spawnDetached('google-chrome', [])
+        } catch {
+          await spawnDetached('chromium', [])
+        }
+      } else if (browser === 'firefox') {
+        await spawnDetached('firefox', [])
       } else {
-        const browser = spawn('/usr/bin/microsoft-edge', [url], { detached: true, stdio: 'ignore' })
-        await once(browser, 'spawn')
-        browser.unref()
+        let desktop = ''
+        try {
+          const { stdout } = await run('xdg-settings', ['get', 'default-web-browser'], { signal, timeout: 5000 })
+          desktop = stdout.trim()
+        } catch {
+          signal.throwIfAborted()
+        }
+        if (desktop) await spawnDetached('gtk-launch', [desktop])
+        else await spawnDetached('x-www-browser', [])
       }
     } catch {
       signal.throwIfAborted()
-      throw Error(edge ? '无法打开 Microsoft Edge，请检查是否已安装' : '无法打开默认浏览器')
+      throw Error(BROWSER_ERRORS[browser] || (edge ? BROWSER_ERRORS.edge : '无法打开默认浏览器'))
     }
   },
   watchPlanning({ frame, compact, initialFocus, ...options }) {

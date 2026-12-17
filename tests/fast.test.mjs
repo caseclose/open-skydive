@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { browserAddress, quickPlan } from '../src/fast.mjs'
+import { browserAddress, browserLaunch, quickPlan } from '../src/fast.mjs'
 import { Session } from '../src/session.mjs'
 import { resolveLabel } from '../desktop/ocr.mjs'
 
@@ -420,5 +420,32 @@ test('a direct browser command accepts one HTTP(S) address and an optional Edge 
     '在 Edge 浏览器搜索百度',
   ]) {
     assert.equal(browserAddress(text), null, text)
+  }
+})
+
+test('a direct browser launch accepts standalone browser requests and rejects qualified or withdrawn ones', () => {
+  assert.deepEqual(browserLaunch('打开浏览器'), { browser: 'default', edge: false })
+  assert.deepEqual(browserLaunch('请帮我打开默认浏览器。'), { browser: 'default', edge: false })
+  assert.deepEqual(browserLaunch('启动一下Chrome浏览器'), { browser: 'chrome', edge: false })
+  assert.deepEqual(browserLaunch('打开谷歌浏览器'), { browser: 'chrome', edge: false })
+  assert.deepEqual(browserLaunch('打开 Safari'), { browser: 'safari', edge: false })
+  assert.deepEqual(browserLaunch('打开 Edge 浏览器'), { browser: 'edge', edge: true })
+  assert.deepEqual(browserLaunch('打开火狐浏览器'), { browser: 'firefox', edge: false })
+  assert.deepEqual(browserLaunch('open the browser'), { browser: 'default', edge: false })
+  assert.deepEqual(browserLaunch('Please launch Google Chrome'), { browser: 'chrome', edge: false })
+  assert.deepEqual(browserLaunch('open Microsoft Edge browser'), { browser: 'edge', edge: true })
+  for (const text of [
+    '打开浏览器然后登录',
+    '打开浏览器设置',
+    '不要打开浏览器',
+    '打开浏览器，算了',
+    '如果没开就打开浏览器',
+    '怎么打开浏览器？',
+    'open browser and search',
+    'do not open Chrome',
+    '在 Edge 浏览器搜索百度',
+    '打开微信',
+  ]) {
+    assert.equal(browserLaunch(text), null, text)
   }
 })

@@ -13,6 +13,10 @@ const findQuery = /^(?:find then type "([^"“”「」]*)"|查找，然后输�
 
 const chineseAddress = /^(?:请(?:帮我)?\s*)?(?:(在|用)\s*(?:Microsoft\s+)?Edge(?:\s*浏览器)?\s*(?:里|中)?\s*)?打开\s*(.+)$/i
 const englishAddress = /^(?:please\s+)?open\s+(.+?)(?:\s+in\s+((?:Microsoft\s+)?Edge)(?:\s+browser)?)?$/i
+const chineseBrowser =
+  /^(?:(?:请|麻烦(?:你)?)\s*)?(?:帮我\s*)?(?:打开|启动|开启)(?:一下)?\s*(?:(默认)?浏览器|((?:Google\s+)?Chrome|谷歌|Safari|(?:Microsoft\s+)?Edge|Firefox|火狐)(?:\s*浏览器)?)$/i
+const englishBrowser =
+  /^(?:please\s+)?(?:open|launch|start)\s+(?:(?:the\s+|my\s+)?(?:default\s+)?(?:web\s+)?browser|(?:the\s+)?((?:Google\s+)?Chrome|Safari|(?:Microsoft\s+)?Edge|Firefox)(?:\s+(?:web\s+)?browser)?)$/i
 
 // URL.parse silently encodes trailing instructions as part of a path. Only
 // dispatch a single conservative ASCII token (or a percent-encoded address).
@@ -42,6 +46,23 @@ export function browserAddress(text) {
   const url = URL.parse(input)
   if (!url || url.username || url.password) return null
   return { url: url.href, edge }
+}
+
+export function browserLaunch(text) {
+  if (typeof text !== 'string') return null
+  const raw = text.trim()
+  if (!raw || /[?？]$/.test(raw) || withdrawn(raw)) return null
+  if (/如果|除非|假如|要是|仅当|只在|\b(?:if|unless|when|provided that)\b/i.test(raw)) return null
+  const command = raw.replace(/[。.!！]+$/, '').trim()
+  const match = chineseBrowser.exec(command) ?? englishBrowser.exec(command)
+  if (!match) return null
+  const named = (match[2] ?? match[1] ?? '').toLowerCase()
+  let browser = 'default'
+  if (/chrome|谷歌/.test(named)) browser = 'chrome'
+  else if (named.includes('safari')) browser = 'safari'
+  else if (named.includes('edge')) browser = 'edge'
+  else if (/firefox|火狐/.test(named)) browser = 'firefox'
+  return { browser, edge: browser === 'edge' }
 }
 
 export function quickPlan(text, cfg, previous, now = performance.now()) {
